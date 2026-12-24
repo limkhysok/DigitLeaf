@@ -1,10 +1,11 @@
 from typing import Any, Literal, Optional, cast
 from datetime import datetime, date, timedelta
-from sqlalchemy import cast as sa_cast, Date, Integer, func, case
+from sqlalchemy import cast as sa_cast, Date, func, case
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 from sqlmodel import select, col
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
+from app.db.pg import text_to_int
 from app.domains.sack_registration.models import SackRegistration
 from app.domains.farmers.models import Represent, MemberFarmer
 from app.domains.farmers.crud import search_member_farmer
@@ -24,7 +25,7 @@ async def _get_sack_status(
 
     pool_subq = (
         select(
-            sa_cast(TobaccoPurchase.vendor_id, Integer).label("farmer_id"),
+            text_to_int(TobaccoPurchase.vendor_id).label("farmer_id"),
             func.coalesce(func.sum(TobaccoPurchaseDetail.sack_in_kg), 0.0).label("total_used"),
         )
         .join(TobaccoPurchaseDetail, col(TobaccoPurchaseDetail.m_id) == col(TobaccoPurchase.tp_id))
@@ -103,7 +104,7 @@ def _build_remaining_subquery(farmer_ids: list[int]) -> Any:
     # filtering or sorting by status on top of a paginated page would be wrong.
     pool_subq = (
         select(
-            sa_cast(TobaccoPurchase.vendor_id, Integer).label("farmer_id"),
+            text_to_int(TobaccoPurchase.vendor_id).label("farmer_id"),
             func.coalesce(func.sum(TobaccoPurchaseDetail.sack_in_kg), 0.0).label("total_used"),
         )
         .join(TobaccoPurchaseDetail, col(TobaccoPurchaseDetail.m_id) == col(TobaccoPurchase.tp_id))
@@ -252,7 +253,7 @@ async def get_all(
 
 
 async def get_stats(session: AsyncSession) -> dict[str, Any]:
-    now = datetime.now(CAMBODIA_TZ)
+    now = cambodia_now()
     today = now.date()
     yesterday = today - timedelta(days=1)
     reg_date = sa_cast(SackRegistration.created_at, Date)
@@ -405,7 +406,7 @@ async def update(
 
     record.action_by_id = current_user_id
     record.action_by = current_user_name
-    record.updated_at = datetime.now(CAMBODIA_TZ)
+    record.updated_at = cambodia_now()
     session.add(record)
     await session.commit()
 

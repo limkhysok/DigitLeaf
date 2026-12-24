@@ -2,10 +2,10 @@ import unicodedata
 from typing import Any, Literal, Sequence
 from datetime import date, datetime, timedelta
 from fastapi import HTTPException
-from sqlalchemy import Integer, cast as sa_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func, col
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
+from app.db.pg import text_to_int, year_of
 from app.domains.sack_registration import crud as sack_registration_crud
 from app.domains.tobacco_purchase.models import TobaccoPurchase, TobaccoPurchaseDetail, Tobacco
 from app.domains.tobacco_purchase.models.purchaser import Purchaser
@@ -57,7 +57,7 @@ def _disambiguate_tobacco_names(tobaccos: Sequence[Tobacco]) -> dict[int, str]:
 
 
 async def _get_today_purchases(session: AsyncSession) -> dict[str, Any]:
-    today = datetime.now(CAMBODIA_TZ).date()
+    today = cambodia_now().date()
     yesterday = today - timedelta(days=1)
     stmt = select(
         func.count().label("total_count"),
@@ -100,7 +100,7 @@ async def _get_outstanding_repay(session: AsyncSession, year: int) -> dict[str, 
         .join(
             MfConYear,
             (col(MfConYear.mf_id) == col(TContract.f_id))
-            & (col(MfConYear.year) == func.year(TContract.con_date)),
+            & (col(MfConYear.year) == year_of(TContract.con_date)),
         )
         .where(col(MfConYear.year) == year)
     )
@@ -113,13 +113,13 @@ async def _get_outstanding_repay(session: AsyncSession, year: int) -> dict[str, 
         .join(
             MfConYear,
             (col(MfConYear.mf_id) == col(TContract.f_id))
-            & (col(MfConYear.year) == func.year(TContract.con_date)),
+            & (col(MfConYear.year) == year_of(TContract.con_date)),
         )
         .where(col(MfConYear.year) == year)
     )
     total_repaid = await session.scalar(repaid_stmt) or 0.0
 
-    today = datetime.now(CAMBODIA_TZ).date()
+    today = cambodia_now().date()
     yesterday = today - timedelta(days=1)
     today_repaid_kg = await session.scalar(repaid_stmt.where(col(TContractRepay.repay_date) == today)) or 0.0
     yesterday_repaid_kg = await session.scalar(repaid_stmt.where(col(TContractRepay.repay_date) == yesterday)) or 0.0
@@ -192,7 +192,7 @@ def _resolve_trend_range(
             raise HTTPException(status_code=400, detail="start_date and end_date are required for the custom preset")
         return (end_date, start_date) if start_date > end_date else (start_date, end_date)
 
-    today = datetime.now(CAMBODIA_TZ).date()
+    today = cambodia_now().date()
     return today - timedelta(days=PRESET_DAYS[preset] - 1), today
 
 
@@ -278,7 +278,7 @@ async def get_purchase_by_buyer(session: AsyncSession, year: int) -> dict[str, A
     # MfConYear) so the total reconciles with the farmer_contracts count for the same
     # year — raw tobacco_purchase.vendor_id also holds free-text names for walk-in
     # sellers with no farmer/contract record, which would otherwise inflate the count.
-    vendor_mf_id = sa_cast(TobaccoPurchase.vendor_id, Integer)
+    vendor_mf_id = text_to_int(TobaccoPurchase.vendor_id)
     stmt = (
         select(
             TobaccoPurchase.buyer,
@@ -289,7 +289,7 @@ async def get_purchase_by_buyer(session: AsyncSession, year: int) -> dict[str, A
             MfConYear,
             (col(MfConYear.mf_id) == col(MemberFarmer.mf_id)) & (col(MfConYear.year) == year),
         )
-        .where(func.year(TobaccoPurchase.tp_date) == year)
+        .where(year_of(TobaccoPurchase.tp_date) == year)
         .where(col(TobaccoPurchase.buyer) != 0)
         .group_by(col(TobaccoPurchase.buyer))
     )
@@ -322,7 +322,7 @@ async def get_purchase_by_tobacco_type(session: AsyncSession, year: int) -> dict
             func.coalesce(func.sum(TobaccoPurchaseDetail.qty), 0.0).label("weight_kg"),
         )
         .join(TobaccoPurchase, col(TobaccoPurchaseDetail.m_id) == col(TobaccoPurchase.tp_id))
-        .where(func.year(TobaccoPurchase.tp_date) == year)
+        .where(year_of(TobaccoPurchase.tp_date) == year)
         .group_by(col(TobaccoPurchaseDetail.tobacco_name))
     )
     rows = (await session.execute(stmt)).all()
@@ -364,10 +364,10 @@ async def get_repay_by_tobacco_type(session: AsyncSession, year: int) -> dict[st
         .join(
             MfConYear,
             (col(MfConYear.mf_id) == col(TContract.f_id))
-            & (col(MfConYear.year) == func.year(TContract.con_date)),
+            & (col(MfConYear.year) == year_of(TContract.con_date)),
         )
         .outerjoin(ConTobacco, col(TContract.tobac_type) == col(ConTobacco.t_id))
-        .outerjoin(TobaccoGroup, sa_cast(ConTobacco.tobacco_type, Integer) == col(TobaccoGroup.id))
+        .outerjoin(TobaccoGroup, text_to_int(ConTobacco.tobacco_type) == col(TobaccoGroup.id))
         .where(col(MfConYear.year) == year)
         .group_by(col(ConTobacco.t_id), col(ConTobacco.tobacco), col(TobaccoGroup.name))
     )
@@ -399,7 +399,7 @@ async def get_repay_by_tobacco_type(session: AsyncSession, year: int) -> dict[st
 
 
 async def get_summary(session: AsyncSession) -> dict[str, Any]:
-    current_year = datetime.now(CAMBODIA_TZ).year
+    current_year = cambodia_now().year
     return {
         "today_purchases": await _get_today_purchases(session),
         "sack_registration": await sack_registration_crud.get_stats(session),

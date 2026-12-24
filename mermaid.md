@@ -17,7 +17,7 @@ erDiagram
     tobacco ||--o{ tobacco_purchase_detail : "tobacco_name (no DB-enforced FK)"
 
     %% TOBACCO PURCHASE DOMAINS
-    tobacco_purchase ||--o{ tobacco_purchase_detail : "1:N invoice itemized lines (legacy MyISAM, no DB-enforced FK)"
+    tobacco_purchase ||--o{ tobacco_purchase_detail : "1:N invoice itemized lines (legacy, no DB-enforced FK)"
     member_farmer ||--o{ tobacco_purchase : "Vendor farmer (vendor column, no DB-enforced FK)"
 
     %% TOBACCO REPAY / CONTRACT DOMAINS
@@ -62,7 +62,7 @@ erDiagram
     }
 
     dl_user_role {
-        int user_id PK "Ref: user.id (no DB-enforced FK, legacy MyISAM table)"
+        int user_id PK "Ref: user.id (no DB-enforced FK, legacy table)"
         int role_id PK, FK "Ref: dl_role.id"
     }
 
@@ -195,7 +195,7 @@ erDiagram
         int buyer "Purchaser ID"
         int oven "Oven ID"
         int region "Region ID"
-        int m_id FK "Ref: tobacco_purchase.tp_id (legacy MyISAM parent, no DB-enforced FK)"
+        int m_id FK "Ref: tobacco_purchase.tp_id (legacy parent, no DB-enforced FK)"
         string user "Operator name"
         datetime do_date
         string ip_address

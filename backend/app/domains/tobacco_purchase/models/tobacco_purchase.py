@@ -1,7 +1,7 @@
 from sqlmodel import Field, SQLModel, Relationship
-from sqlalchemy import Column, String
+from sqlalchemy import Column, Enum, String
 from datetime import date, datetime
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
 from .tobacco_purchase_detail import TobaccoPurchaseDetail
 from ..constants import ClosingStatus
 from app.domains.farmers.models.member_farmer import MemberFarmer
@@ -15,17 +15,17 @@ class TobaccoPurchase(SQLModel, table=True):
     vendor_id: str | None = Field(default=None, sa_column=Column("vendor", String(255)))
     v_addr: str = Field(default="", max_length=255)
     region: int = Field(default=0)
-    tp_date: date = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ).date())
+    tp_date: date = Field(default_factory=lambda: cambodia_now().date())
     tp_note: str = Field(default="", max_length=255)
     user: str = Field(default="", max_length=255)
-    closing: ClosingStatus = Field(default=ClosingStatus.NO, max_length=3)
+    closing: ClosingStatus = Field(default=ClosingStatus.NO, sa_type=Enum(ClosingStatus, native_enum=False, length=3))  # type: ignore[call-overload]
     oven: int = Field(default=0)
 
     rate: int = Field() # Required input
-    do_date: datetime = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ))
+    do_date: datetime = Field(default_factory=cambodia_now)
     ip_address: str = Field(default="")
     edit_user: str = Field(default="", max_length=50)
-    edit_do_date: datetime = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ))
+    edit_do_date: datetime = Field(default_factory=cambodia_now)
     edit_ip_address: str = Field(default="")
     total_net_weight: float = Field(default=0.0, index=True)
     grand_total: float = Field(default=0.0, index=True)
@@ -42,7 +42,8 @@ class TobaccoPurchase(SQLModel, table=True):
     )
     vendor: MemberFarmer | None = Relationship(
         sa_relationship_kwargs={
-            "primaryjoin": "foreign(TobaccoPurchase.vendor_id) == MemberFarmer.mf_id",
+            "primaryjoin": "func.dl_text_to_int(foreign(TobaccoPurchase.vendor_id)) == remote(MemberFarmer.mf_id)",
+            "viewonly": True,
             "lazy": "noload"
         }
     )

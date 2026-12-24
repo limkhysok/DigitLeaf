@@ -6,7 +6,8 @@ from app.domains.farmer_contract.models import MfConYear
 from app.domains.farmer_contract.schemas import FarmerContractCreate, FarmerContractUpdate, FarmerContractPatch
 from app.domains.farmers.models import MemberFarmer
 from app.domains.tobacco_purchase.models import TobaccoPurchase, Tobacco
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
+from app.db.pg import text_to_int
 
 
 def _weight_subquery(year: int):
@@ -14,12 +15,12 @@ def _weight_subquery(year: int):
     end_date = date(year, 12, 31)
     return (
         select(
-            col(TobaccoPurchase.vendor_id).label("vendor_id"),  # type: ignore[arg-type]
+            text_to_int(TobaccoPurchase.vendor_id).label("vendor_id"),  # type: ignore[arg-type]
             func.sum(TobaccoPurchase.total_net_weight).label("total_weight"),
         )
         .where(TobaccoPurchase.tp_date >= start_date)
         .where(TobaccoPurchase.tp_date <= end_date)
-        .group_by(TobaccoPurchase.vendor_id)
+        .group_by(text_to_int(TobaccoPurchase.vendor_id))
     ).subquery()
 
 
@@ -31,7 +32,7 @@ async def get_farmer_contracts(
     search: Optional[str] = None,
 ) -> dict[str, Any]:
     if year is None:
-        year = datetime.now(CAMBODIA_TZ).year
+        year = cambodia_now().year
 
     weight_subquery = _weight_subquery(year)
 
@@ -52,8 +53,8 @@ async def get_farmer_contracts(
 
     if search:
         search_filter = (
-            col(MemberFarmer.name).contains(search)
-            | col(MemberFarmer.mf_code).contains(search)
+            col(MemberFarmer.name).icontains(search)
+            | col(MemberFarmer.mf_code).icontains(search)
         )
         base_stmt = base_stmt.where(search_filter)  # type: ignore[assignment]
 
@@ -89,7 +90,7 @@ async def get_form_metadata(session: AsyncSession) -> dict[str, Any]:
     result = await session.execute(
         select(Tobacco)
         .where(Tobacco.discontinue == 0)
-        .order_by(Tobacco.t_name)
+        .order_by(func.lower(Tobacco.t_name))
     )
     tobaccos = result.scalars().all()
     return {

@@ -3,7 +3,7 @@ from typing import Optional
 from sqlalchemy import Column, JSON, Text
 from sqlmodel import Field, SQLModel
 
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
 
 
 class User(SQLModel, table=True):
@@ -16,10 +16,10 @@ class User(SQLModel, table=True):
     login_type: str = Field(default="", max_length=255)
     user: str = Field(default="", max_length=50)
     regions: list[int] = Field(default_factory=list, sa_column=Column("regions", JSON, nullable=False))
-    do_date: datetime = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ))
+    do_date: datetime = Field(default_factory=cambodia_now)
     ip_address: str = Field(default="", sa_column=Column("ip_address", Text, nullable=False))
     edit_user: str = Field(default="", max_length=50)
-    edit_do_date: datetime = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ))
+    edit_do_date: datetime = Field(default_factory=cambodia_now)
     edit_ip_address: str = Field(default="", sa_column=Column("edit_ip_address", Text, nullable=False))
 
     def __str__(self):

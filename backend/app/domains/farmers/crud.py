@@ -5,11 +5,11 @@ from sqlmodel import select, col, func
 from app.domains.farmers.models import MemberFarmer, Represent
 from app.domains.farmer_contract.models import MfConYear
 from app.domains.farmers.schemas import RepresentPublic
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
 
 
 def _current_year() -> int:
-    return datetime.now(CAMBODIA_TZ).year
+    return cambodia_now().year
 
 
 def _active_join(year: int):
@@ -49,12 +49,12 @@ async def search_member_farmer(
         .outerjoin(Represent, col(Represent.represent_id) == col(MemberFarmer.represent))
     )
     if identity_card:
-        result = await session.execute(base.where(MemberFarmer.mf_code == identity_card))
+        result = await session.execute(base.where(func.lower(MemberFarmer.mf_code) == identity_card.lower()))
         row = result.first()
         if row:
             return row  # type: ignore[return-value]
     if name:
-        result = await session.execute(base.where(MemberFarmer.name == name))
+        result = await session.execute(base.where(func.lower(MemberFarmer.name) == name.lower()))
         return result.first()  # type: ignore[return-value]
     return None
 
@@ -75,6 +75,7 @@ async def query_member_farmers(
             col(MemberFarmer.name).ilike(f"%{query}%") | col(MemberFarmer.mf_code).ilike(f"%{query}%")
         )
         .distinct()
+        .order_by(col(MemberFarmer.mf_id))
     )
     if represent_id is not None:
         stmt = stmt.where(MemberFarmer.represent == represent_id)

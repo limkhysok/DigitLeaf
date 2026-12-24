@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query, Security
 from sqlalchemy import or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, col, func
+from app.core.config import CAMBODIA_TZ
 from app.db.session import get_session
 from app.domains.audit.models import AuditLog
 from app.domains.audit.schemas import AuditLogListResponse, AuditLogPublic
@@ -37,6 +38,8 @@ async def read_audit_logs(
     if action:
         filters.append(col(AuditLog.action).in_([a.strip() for a in action.split(",") if a.strip()]))
     if since:
+        if since.tzinfo is not None:  # the column holds naive Cambodia time
+            since = since.astimezone(CAMBODIA_TZ).replace(tzinfo=None)
         filters.append(col(AuditLog.date) > since)
 
     total = (

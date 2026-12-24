@@ -7,7 +7,7 @@ from datetime import datetime
 
 from sqlmodel import select
 
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
 from app.db.session import async_session_maker, engine
 from app.domains.users.models import User
 from app.domains.rbac.models import Permission, Role, RolePermissionLink, UserRoleLink
@@ -48,7 +48,7 @@ async def seed_limkhy_user() -> None:
             print("User 'limkhy' already exists, skipping.")
             return
 
-        now = datetime.now(CAMBODIA_TZ)
+        now = cambodia_now()
         user = User(
             user_name="limkhy",
             password="limkhy123",

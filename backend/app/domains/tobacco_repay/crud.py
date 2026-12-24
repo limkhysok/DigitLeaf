@@ -1,6 +1,6 @@
 from typing import Any, cast
 from datetime import date, datetime
-from sqlalchemy import Select, cast as sa_cast, Integer
+from sqlalchemy import Select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func, col
@@ -13,38 +13,37 @@ from app.domains.farmers.models.member_farmer import MemberFarmer
 from app.domains.farmers.models.represent import Represent
 from app.domains.farmer_contract.models.mf_con_year import MfConYear
 from app.domains.audit import crud as audit_crud
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
+from app.db.pg import lock_until_commit, same_name, text_to_int, year_of
 
 async def generate_repay_num(db: AsyncSession) -> str:
     # Format: TR + DDMMYY + "-" + 2-digit daily sequence (e.g. TR200626-01).
-    # FOR UPDATE locks today's repay_num range so concurrent repayments
-    # serialize on the MAX() read instead of racing (InnoDB takes a gap lock
-    # on the scanned index range even when no row for today exists yet).
-    today = datetime.now(CAMBODIA_TZ).date()
+    # Same key for every caller, so concurrent requests queue here until the
+    # one ahead commits; the unique index stays as the backstop.
+    await lock_until_commit(db, "repay_num")
+    today = cambodia_now().date()
     prefix = f"TR{today.strftime('%d%m%y')}-"
     last_num = await db.scalar(
         select(TContractRepay.repay_num)
         .where(col(TContractRepay.repay_num).like(f"{prefix}%"))
         .order_by(col(TContractRepay.repay_num).desc())
         .limit(1)
-        .with_for_update()
     )
     seq = int(last_num.split("-")[-1]) + 1 if last_num else 1
     return f"{prefix}{seq:02d}"
 
 
 async def generate_contract_num(db: AsyncSession) -> str:
-    # FOR UPDATE locks the last-contract row so concurrent contract creations
-    # serialize on this read instead of racing (same pattern as
-    # generate_invoice_num/generate_repay_num).
-    today_str = datetime.now(CAMBODIA_TZ).strftime("%d%m%y")
+    # Same key for every caller, so concurrent requests queue here until the
+    # one ahead commits; the unique index stays as the backstop.
+    await lock_until_commit(db, "contract_num")
+    today_str = cambodia_now().strftime("%d%m%y")
     prefix = f"{today_str}-"
 
     statement = (
         select(TContract.con_num)
         .order_by(col(TContract.con_id).desc())
         .limit(1)
-        .with_for_update()
     )
     last_num = await db.scalar(statement)
 
@@ -70,7 +69,7 @@ async def get_tobacco_repays(
     year_filter = (
         MfConYear.year == year
         if year is not None
-        else MfConYear.year == func.year(func.curdate()) - 1
+        else MfConYear.year == cambodia_now().year - 1
     )
 
     repay_subq = (
@@ -87,16 +86,16 @@ async def get_tobacco_repays(
         .join(
             MfConYear,
             (MfConYear.mf_id == TContract.f_id)  # type: ignore[arg-type]
-            & (MfConYear.year == func.year(TContract.con_date)),
+            & (MfConYear.year == year_of(TContract.con_date)),
         )
-        .outerjoin(Represent, TContract.represent == Represent.represent_id)  # type: ignore[arg-type]
+        .outerjoin(Represent, text_to_int(TContract.represent) == Represent.represent_id)  # type: ignore[arg-type]
         .where(year_filter)
     )
     if search:
         count_stmt = count_stmt.where(
-            col(TContract.con_num).contains(search)
-            | col(TContract.contractor).contains(search)
-            | col(Represent.represent_name).contains(search)
+            col(TContract.con_num).icontains(search)
+            | col(TContract.contractor).icontains(search)
+            | col(Represent.represent_name).icontains(search)
         )
     total = await db.scalar(count_stmt) or 0
 
@@ -118,18 +117,18 @@ async def get_tobacco_repays(
         .join(  # type: ignore[arg-type]
             MfConYear,
             (MfConYear.mf_id == TContract.f_id)
-            & (MfConYear.year == func.year(TContract.con_date)),
+            & (MfConYear.year == year_of(TContract.con_date)),
         )
-        .outerjoin(Represent, TContract.represent == Represent.represent_id)  # type: ignore[arg-type]
+        .outerjoin(Represent, text_to_int(TContract.represent) == Represent.represent_id)  # type: ignore[arg-type]
         .outerjoin(ConTobacco, TContract.tobac_type == ConTobacco.t_id)  # type: ignore[arg-type]
         .outerjoin(repay_subq, TContract.con_id == repay_subq.c.con_id)  # type: ignore[arg-type]
         .where(year_filter)
     ))
     if search:
         stmt = stmt.where(
-            col(TContract.con_num).contains(search)
-            | col(TContract.contractor).contains(search)
-            | col(Represent.represent_name).contains(search)
+            col(TContract.con_num).icontains(search)
+            | col(TContract.contractor).icontains(search)
+            | col(Represent.represent_name).icontains(search)
         )
     stmt = (
         stmt
@@ -147,6 +146,7 @@ async def get_tobacco_repays(
             col(MfConYear.year),
             col(TContract.tobac_type),
             col(ConTobacco.tobacco),
+            repay_subq.c.total_qty_repay,
         )
         .order_by(col(TContract.con_id).desc())
         .limit(limit)
@@ -198,9 +198,9 @@ async def get_contract_repay_detail(db: AsyncSession, con_id: int) -> dict[str, 
         .join(  # type: ignore[arg-type]
             MfConYear,
             (MfConYear.mf_id == TContract.f_id)
-            & (MfConYear.year == func.year(TContract.con_date)),
+            & (MfConYear.year == year_of(TContract.con_date)),
         )
-        .outerjoin(Represent, TContract.represent == Represent.represent_id)  # type: ignore[arg-type]
+        .outerjoin(Represent, text_to_int(TContract.represent) == Represent.represent_id)  # type: ignore[arg-type]
         .outerjoin(ConTobacco, TContract.tobac_type == ConTobacco.t_id)  # type: ignore[arg-type]
         .outerjoin(repay_subq, TContract.con_id == repay_subq.c.con_id)  # type: ignore[arg-type]
         .where(TContract.con_id == con_id)
@@ -279,7 +279,6 @@ async def create_repay(
     total_repaid = await db.scalar(
         select(func.sum(TContractRepay.qty_repay))
         .where(TContractRepay.con_id == obj_in.con_id)
-        .with_for_update()
     ) or 0.0
     remaining = (contract.qty or 0.0) - total_repaid
     if obj_in.qty_repay > remaining:
@@ -297,7 +296,7 @@ async def create_repay(
         note=obj_in.note,
         oven=obj_in.oven,
         user=user_name,
-        do_date=datetime.now(CAMBODIA_TZ),
+        do_date=cambodia_now(),
         ip_address=ip_address,
     )
     db.add(db_obj)
@@ -330,10 +329,10 @@ async def get_repay_detail(db: AsyncSession, repay_id: int) -> dict[str, Any] | 
         .join(  # type: ignore[arg-type]
             MfConYear,
             (MfConYear.mf_id == TContract.f_id)
-            & (MfConYear.year == func.year(TContract.con_date)),
+            & (MfConYear.year == year_of(TContract.con_date)),
         )
         .outerjoin(ConTobacco, TContract.tobac_type == ConTobacco.t_id)  # type: ignore[arg-type]
-        .outerjoin(Represent, TContract.represent == Represent.represent_id)  # type: ignore[arg-type]
+        .outerjoin(Represent, text_to_int(TContract.represent) == Represent.represent_id)  # type: ignore[arg-type]
         .where(TContractRepay.repay_id == repay_id)
     ))
     result = await db.execute(stmt)
@@ -387,7 +386,6 @@ async def update_repay(
                 select(func.sum(TContractRepay.qty_repay))
                 .where(TContractRepay.con_id == db_obj.con_id)
                 .where(TContractRepay.repay_id != repay_id)
-                .with_for_update()
             ) or 0.0
             remaining = (contract.qty or 0.0) - total_repaid_others
             if update_data["qty_repay"] > remaining:
@@ -399,7 +397,7 @@ async def update_repay(
         setattr(db_obj, key, value)
 
     db_obj.edit_user = user_name
-    db_obj.edit_do_date = datetime.now(CAMBODIA_TZ)
+    db_obj.edit_do_date = cambodia_now()
     db_obj.edit_ip_address = ip_address
 
     db.add(db_obj)
@@ -453,7 +451,7 @@ async def get_con_tobacco_types(db: AsyncSession) -> list[dict[str, Any]]:
             col(TobaccoGroup.id).label("group_id"),  # type: ignore[arg-type]
             col(TobaccoGroup.name).label("group_name"),  # type: ignore[arg-type]
         )
-        .outerjoin(TobaccoGroup, sa_cast(ConTobacco.tobacco_type, Integer) == TobaccoGroup.id)  # type: ignore[arg-type]
+        .outerjoin(TobaccoGroup, text_to_int(ConTobacco.tobacco_type) == TobaccoGroup.id)  # type: ignore[arg-type]
         .order_by(col(TobaccoGroup.name), col(ConTobacco.tobacco))
     ))
     result = await db.execute(stmt)
@@ -520,7 +518,7 @@ async def create_contract(
         f_id=obj_in.f_id,
         year=_fallback(obj_in.year, obj_in.con_date.year),
         user=user_name,
-        do_date=datetime.now(CAMBODIA_TZ),
+        do_date=cambodia_now(),
         ip_address=ip_address,
     )
     db.add(db_obj)
@@ -557,10 +555,11 @@ async def get_vendor_contracts(db: AsyncSession, vendor_id: int) -> list[dict[st
             col(TobaccoGroup.name).label("group_name"),  # type: ignore[arg-type]
             func.coalesce(repay_subq.c.total_qty_repay, 0).label("total_returned")
         )
-        .where(TContract.contractor == mf.name)
+        .where(same_name(TContract.contractor, mf.name))
         .outerjoin(ConTobacco, TContract.tobac_type == ConTobacco.t_id)  # type: ignore[arg-type]
-        .outerjoin(TobaccoGroup, sa_cast(ConTobacco.tobacco_type, Integer) == TobaccoGroup.id)  # type: ignore[arg-type]
+        .outerjoin(TobaccoGroup, text_to_int(ConTobacco.tobacco_type) == TobaccoGroup.id)  # type: ignore[arg-type]
         .outerjoin(repay_subq, TContract.con_id == repay_subq.c.con_id)  # type: ignore[arg-type]
+        .order_by(col(TContract.con_id))
     ))
     result = await db.execute(stmt)
     rows = result.all()
@@ -596,13 +595,13 @@ async def get_tobacco_repay_history(
     if date_to is not None:
         filters.append(col(TContractRepay.repay_date) <= date_to)
     if not filters:
-        filters.append(MfConYear.year == func.year(func.curdate()) - 1)
+        filters.append(MfConYear.year == cambodia_now().year - 1)
     if search:
         filters.append(
-            col(TContract.con_num).contains(search)
-            | col(TContractRepay.repay_num).contains(search)
-            | col(MemberFarmer.name).contains(search)
-            | col(Represent.represent_name).contains(search)
+            col(TContract.con_num).icontains(search)
+            | col(TContractRepay.repay_num).icontains(search)
+            | col(MemberFarmer.name).icontains(search)
+            | col(Represent.represent_name).icontains(search)
         )
 
     count_stmt = (
@@ -612,9 +611,9 @@ async def get_tobacco_repay_history(
         .join(
             MfConYear,
             (MfConYear.mf_id == TContract.f_id)  # type: ignore[arg-type]
-            & (MfConYear.year == func.year(TContract.con_date)),
+            & (MfConYear.year == year_of(TContract.con_date)),
         )
-        .outerjoin(Represent, TContract.represent == Represent.represent_id)  # type: ignore[arg-type]
+        .outerjoin(Represent, text_to_int(TContract.represent) == Represent.represent_id)  # type: ignore[arg-type]
         .where(*filters)
     )
     total = await db.scalar(count_stmt) or 0
@@ -638,10 +637,10 @@ async def get_tobacco_repay_history(
         .join(  # type: ignore[arg-type]
             MfConYear,
             (MfConYear.mf_id == TContract.f_id)
-            & (MfConYear.year == func.year(TContract.con_date)),
+            & (MfConYear.year == year_of(TContract.con_date)),
         )
         .outerjoin(ConTobacco, TContract.tobac_type == ConTobacco.t_id)  # type: ignore[arg-type]
-        .outerjoin(Represent, TContract.represent == Represent.represent_id)  # type: ignore[arg-type]
+        .outerjoin(Represent, text_to_int(TContract.represent) == Represent.represent_id)  # type: ignore[arg-type]
         .where(*filters)
         .order_by(col(TContractRepay.repay_date).desc(), col(TContractRepay.repay_id).desc())
         .limit(limit)
@@ -695,7 +694,7 @@ async def get_repay_report_data(
         "representative": representative,
         "date_from": date_from,
         "date_to": date_to,
-        "report_date": datetime.now(CAMBODIA_TZ).date(),
+        "report_date": cambodia_now().date(),
         "rows": result["items"],
         "total": result["total"],
     }

@@ -16,7 +16,7 @@ DigitLeaf/
 
 ## Backend
 
-**Stack:** Python · FastAPI · SQLAlchemy · Alembic · MySQL
+**Stack:** Python · FastAPI · SQLAlchemy · Alembic · PostgreSQL
 
 ```text
 backend/
@@ -26,6 +26,8 @@ backend/
 ├── alembic/
 │   ├── env.py
 │   ├── script.py.mako
+│   ├── baseline.sql      # full schema, legacy tables included
+│   ├── legacy_mysql/     # old MySQL migrations, for reference only
 │   └── versions/
 ├── app/
 │   ├── main.py
@@ -44,6 +46,7 @@ backend/
 │       ├── tobacco_return/
 │       └── users/
 ├── scripts/
+│   ├── mysql_to_postgres.py
 │   └── seed.py
 └── uploads/
 ```
@@ -97,7 +100,7 @@ Run the backend and frontend directly on your machine. For a containerized alter
 
 - Python 3.11+
 - Node.js 20+ and npm
-- MySQL 8+ running locally (or reachable at the host in `backend/.env`)
+- Docker Desktop, for the PostgreSQL 17 database (or your own PostgreSQL 17 built with ICU)
 
 ### 1. Clone
 
@@ -106,7 +109,25 @@ git clone <repo-url>
 cd DigitLeaf
 ```
 
-### 2. Backend setup
+### 2. Database
+
+Set these in `backend/.env`. The database is created with them the first time it starts.
+
+```env
+POSTGRES_USER="digitleaf"
+POSTGRES_PASSWORD="<choose one>"
+POSTGRES_HOST="127.0.0.1"
+POSTGRES_PORT="5434"
+POSTGRES_DB="digitleaf"
+```
+
+```bash
+docker compose up -d db
+```
+
+It listens on host port **5434**, so it doesn't clash with a PostgreSQL already installed on 5432.
+
+### 3. Backend setup
 
 ```bash
 cd backend
@@ -118,7 +139,7 @@ source venv/bin/activate
 
 pip install -r requirements.txt
 
-# Create the database referenced by MYSQL_DB in .env, then run migrations
+# Create all tables
 alembic upgrade head
 
 # Optional: seed the initial 'limkhy' admin user
@@ -127,9 +148,9 @@ python -m scripts.seed
 uvicorn app.main:app --reload
 ```
 
-The API will be available at `http://localhost:8000` (docs at `http://localhost:8000/docs`). Adjust `backend/.env` for your local MySQL credentials before starting.
+The API will be available at `http://localhost:8000` (docs at `http://localhost:8000/docs`).
 
-### 3. Frontend setup
+### 4. Frontend setup
 
 ```bash
 cd frontend
@@ -143,14 +164,13 @@ The app will be available at `http://localhost:3000`. It expects the API at the 
 
 ## Docker (local Compose)
 
-`docker-compose.yml` runs the **backend** and **frontend** in containers. **MySQL itself still runs on your host machine, not in a container** — the schema includes legacy tables that Alembic doesn't manage (see `backend/alembic/env.py`), so spinning up a throwaway MySQL container would give you an empty, incompatible database. Point `backend/.env` at your existing MySQL instance as usual; the backend container reaches it via `host.docker.internal`.
+`docker-compose.yml` runs the **database**, **backend** and **frontend** in containers. The data lives in the `pgdata` volume and survives `docker compose down`. `docker compose down -v` **deletes it**.
 
 There is no image registry or CI/CD pipeline — this only builds images locally.
 
 ### Docker prerequisites
 
 - Docker Desktop (or Docker Engine + Compose plugin)
-- MySQL running on your host, reachable from `backend/.env`, with the database already provisioned
 - `backend/.env` and `frontend/.env` present (see local setup above)
 
 ### Run
@@ -163,3 +183,25 @@ docker compose up --build
 - Frontend: `http://localhost:3000`
 
 Uploaded files are bind-mounted to `backend/uploads` so they persist across container restarts. Stop everything with `docker compose down`.
+
+---
+
+## Moving data from MySQL
+
+`scripts/mysql_to_postgres.py` copies every table from an old MySQL database. It only reads from MySQL, which must be at Alembic revision `194da953f1d2`.
+
+```bash
+cd backend
+pip install pymysql
+alembic upgrade head
+python -m scripts.mysql_to_postgres "mysql://user:password@host:3306/dbname"
+```
+
+Add `--replace` to overwrite data already in PostgreSQL. MySQL's `0000-00-00` dates become `NULL`. Views are not copied.
+
+Back up and restore:
+
+```bash
+docker compose exec -T db sh -c 'pg_dump -U $POSTGRES_USER -Fc $POSTGRES_DB' > digitleaf.dump
+docker compose exec -T db sh -c 'pg_restore -U $POSTGRES_USER -d $POSTGRES_DB --clean --if-exists' < digitleaf.dump
+```

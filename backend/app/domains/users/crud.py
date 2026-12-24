@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 
 async def get_user_by_username(session: AsyncSession, user_name: str) -> Optional[User]:
-    result = await session.execute(select(User).where(User.user_name == user_name))
+    result = await session.execute(select(User).where(func.lower(User.user_name) == user_name.lower()).order_by(User.id))
     return result.scalars().first()
 
 
@@ -21,7 +21,7 @@ async def get_user_by_id(session: AsyncSession, user_id: int) -> Optional[User]:
 
 async def list_users(session: AsyncSession, skip: int = 0, limit: int | None = None) -> tuple[list[User], int]:
     total = (await session.scalar(select(func.count()).select_from(User))) or 0
-    query = select(User).order_by(User.user_name).offset(skip)
+    query = select(User).order_by(func.lower(User.user_name), User.id).offset(skip)
     if limit is not None:
         query = query.limit(limit)
     result = await session.execute(query)

@@ -1,15 +1,34 @@
 services:
+  db:
+    image: postgres:17
+    # Only POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB are read, and only
+    # when the volume is empty. Changing them later does not change the database.
+    env_file:
+      - ./backend/.env
+    ports:
+      # Host port 5434: 5432 and 5433 are often taken by a local PostgreSQL.
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
   backend:
     build: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
     env_file:
       - ./backend/.env
     environment:
-      # Backend/.env normally points at a MySQL server running on the host
-      # (127.0.0.1). Inside the container, "127.0.0.1" would mean the
-      # container itself, so route it back to the host machine instead.
-      MYSQL_HOST: host.docker.internal
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      # backend/.env points at the published host port, for running the backend
+      # outside Docker. Inside Compose, reach the database by service name.
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
     ports:
       - "8000:8000"
     volumes:
@@ -22,3 +41,6 @@ services:
       - backend
     ports:
       - "3000:3000"
+
+volumes:
+  pgdata:

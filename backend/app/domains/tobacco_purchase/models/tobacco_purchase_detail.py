@@ -1,6 +1,7 @@
+from sqlalchemy import Enum
 from sqlmodel import Field, SQLModel
 from datetime import date, datetime
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
 from ..constants import ClosingStatus
 
 class TobaccoPurchaseDetail(SQLModel, table=True):
@@ -11,19 +12,18 @@ class TobaccoPurchaseDetail(SQLModel, table=True):
     tobacco_name: int = Field(index=True) # Linked to tobacco.t_id
     qty: float = Field() # Required
     price: float = Field() # Required
-    CreatedDate: date = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ).date())
-    closing: ClosingStatus = Field(default=ClosingStatus.NO, max_length=3)
+    CreatedDate: date = Field(default_factory=lambda: cambodia_now().date())
+    closing: ClosingStatus = Field(default=ClosingStatus.NO, sa_type=Enum(ClosingStatus, native_enum=False, length=3))  # type: ignore[call-overload]
     buyer: int = Field(default=0)
     oven: int = Field(default=0)
     region: int = Field(default=0)
-    # `tobacco_purchase` is a legacy MyISAM table; InnoDB can't enforce a FK
-    # against a MyISAM parent, so this is a loose reference with no FK constraint.
+    # Loose reference to tobacco_purchase.tp_id; there is no FK constraint.
     m_id: int = Field(index=True)
     user: str = Field(default="", max_length=50)
-    do_date: datetime = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ))
+    do_date: datetime = Field(default_factory=cambodia_now)
     ip_address: str = Field(default="")
     edit_user: str = Field(default="", max_length=50)
-    edit_do_date: datetime = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ))
+    edit_do_date: datetime = Field(default_factory=cambodia_now)
     edit_ip_address: str = Field(default="")
     remork_in_kg: float = Field(default=0.0)
     sack_in_kg: float = Field(default=0.0)

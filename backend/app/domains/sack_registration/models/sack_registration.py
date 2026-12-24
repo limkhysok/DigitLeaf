@@ -1,6 +1,6 @@
 from sqlmodel import Field, SQLModel
 from datetime import datetime
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
 
 
 class SackRegistration(SQLModel, table=True):
@@ -14,8 +14,8 @@ class SackRegistration(SQLModel, table=True):
     represent_id: int = Field(index=True)
     farmer_id: int = Field(index=True)
     action_by_id: int = Field(index=True)
-    created_at: datetime = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ), index=True)
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(CAMBODIA_TZ))
+    created_at: datetime = Field(default_factory=lambda: cambodia_now(), index=True)
+    updated_at: datetime = Field(default_factory=cambodia_now)
 
     def __str__(self):
         return str(self.id)

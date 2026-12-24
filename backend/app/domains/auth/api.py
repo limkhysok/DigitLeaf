@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings, CAMBODIA_TZ
+from app.core.config import settings, cambodia_now
 from app.core import security
 from app.db.session import get_session
 from app.domains.users import crud as crud_user
@@ -50,7 +50,7 @@ async def login_access_token(
     refresh_token_expires = timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
 
     refresh_token = security.create_refresh_token(user.user_name, expires_delta=refresh_token_expires)
-    expires_at = datetime.now(CAMBODIA_TZ) + refresh_token_expires
+    expires_at = cambodia_now() + refresh_token_expires
 
     ip_address = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
@@ -120,7 +120,7 @@ async def refresh_token(
     await crud_token.delete_specific_token(session, refresh_request.refresh_token)
 
     new_refresh_token = security.create_refresh_token(user.user_name, expires_delta=refresh_token_expires)
-    expires_at = datetime.now(CAMBODIA_TZ) + refresh_token_expires
+    expires_at = cambodia_now() + refresh_token_expires
 
     ip_address = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")

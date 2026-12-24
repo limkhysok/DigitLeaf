@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Security
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.core.config import CAMBODIA_TZ
+from app.core.config import cambodia_now
 from app.db.session import get_session
 from app.domains.users.models import User
 from app.api.deps import get_current_user
@@ -45,7 +45,7 @@ async def get_purchase_by_buyer(
     current_user: Annotated[User, Security(get_current_user, scopes=["login_system"])],
     year: int | None = Query(None),
 ):
-    return await crud.get_purchase_by_buyer(session=session, year=year or datetime.now(CAMBODIA_TZ).year)
+    return await crud.get_purchase_by_buyer(session=session, year=year or cambodia_now().year)
 
 
 @router.get("/purchase-by-tobacco-type", response_model=PurchaseByTobaccoTypeResponse)
@@ -54,7 +54,7 @@ async def get_purchase_by_tobacco_type(
     current_user: Annotated[User, Security(get_current_user, scopes=["login_system"])],
     year: int | None = Query(None),
 ):
-    return await crud.get_purchase_by_tobacco_type(session=session, year=year or datetime.now(CAMBODIA_TZ).year)
+    return await crud.get_purchase_by_tobacco_type(session=session, year=year or cambodia_now().year)
 
 
 @router.get("/repay-by-tobacco-type", response_model=RepayByTobaccoTypeResponse)
@@ -63,4 +63,4 @@ async def get_repay_by_tobacco_type(
     current_user: Annotated[User, Security(get_current_user, scopes=["login_system"])],
     year: int | None = Query(None),
 ):
-    return await crud.get_repay_by_tobacco_type(session=session, year=year or datetime.now(CAMBODIA_TZ).year - 1)
+    return await crud.get_repay_by_tobacco_type(session=session, year=year or cambodia_now().year - 1)
